@@ -1,11 +1,372 @@
-SELECT
-    COLUMN_NAME,
-    DATA_TYPE,
-    COLUMNPROPERTY(
-        OBJECT_ID('taco_treceability.master_line_cell_scanning_status'),
-        'Srno',
-        'IsIdentity'
-    ) AS IsIdentity
-FROM INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME = 'master_line_cell_scanning_status'
-AND COLUMN_NAME = 'Srno';
+
+const express = require("express");
+const sql = require("mssql");
+const path = require("path");
+const fs = require("fs");
+const https = require("https");
+const socketio = require("socket.io");
+
+const app = express();
+
+app.use(express.json());
+app.use(express.static(__dirname));
+
+// =====================================================
+// HTTPS CONFIGURATION
+// =====================================================
+
+const sslOptions = {
+    key: fs.readFileSync(
+        path.join(__dirname, "certs", "server.key")
+    ),
+    cert: fs.readFileSync(
+        path.join(__dirname, "certs", "server.pem")
+    )
+};
+
+const httpsServer = https.createServer(sslOptions, app);
+
+const io = socketio(httpsServer, {
+    cors: {
+        origin: "*",
+        methods: ["GET", "POST"]
+    }
+});
+
+// =====================================================
+// DATABASE CONFIGURATION
+// =====================================================
+
+const sqlConfig = {
+    user: "user_mis",
+    password: process.env.DB_PASSWORD,
+    database: "taco_treceability_bajaj",
+    server: "10.9.4.29",
+    port: 1433,
+
+    options: {
+        instanceName: "PROD_SQL_2026",
+        encrypt: false,
+        trustServerCertificate: true
+    },
+
+    pool: {
+        max: 10,
+        min: 0,
+        idleTimeoutMillis: 30000
+    },
+
+    connectionTimeout: 30000,
+    requestTimeout: 120000
+};
+
+let pool;
+
+let isShifting = false;
+
+// =====================================================
+// TABLE COLUMNS
+// =====================================================
+
+const columns = `
+    battery_id,
+    battery_pack_name,
+    cell_qr_code,
+    battery_status,
+    module_name,
+    module_status,
+    module_id,
+    module_barcode,
+    cell_status,
+    date_time_start,
+    shift,
+    line,
+    username,
+    final_qr_code_status,
+    final_qr_code,
+    CustomerQRCode,
+    date_time_end,
+    total_module,
+    today_date,
+    rownum,
+    moduleNumber,
+    shift_incharge,
+    shift_supervisor,
+    range_from,
+    range_to,
+    cell_voltage,
+    cell_ir,
+    ocv_machine_location,
+    ocv_scanned_time
+`;
+
+// =====================================================
+// DATABASE CONNECTION
+// =====================================================
+
+async function connectDB() {
+    try {
+        pool = await new sql.ConnectionPool(sqlConfig).connect();
+
+        console.log("====================================");
+        console.log("BAJAJ DATABASE CONNECTED");
+        console.log("Database: taco_treceability_bajaj");
+        console.log("====================================");
+
+    } catch (err) {
+        console.error("Database Connection Error:", err);
+        throw err;
+    }
+}
+
+// =====================================================
+// FRONTEND
+// =====================================================
+
+app.get("/", (req, res) => {
+    res.sendFile(
+        path.join(__dirname, "OCV_bajaj.html")
+    );
+});
+
+// =====================================================
+// API 1: GET PRODUCTION COUNT
+// =====================================================
+
+app.get("/api/get_ocv_count", async (req, res) => {
+
+    try {
+
+        const result = await pool.request().query(`
+            SELECT COUNT_BIG(*) AS totalCount
+            FROM dbo.production_count
+        `);
+
+        res.json({
+            success: true,
+            totalCount: Number(result.recordset[0].totalCount)
+        });
+
+    } catch (err) {
+
+        console.error("Count Error:", err);
+
+        res.status(500).json({
+            success: false,
+            message: err.message
+        });
+    }
+});
+
+// =====================================================
+// API 2: GET PRODUCTION DATA
+// =====================================================
+
+app.get("/api/get_ocv_data", async (req, res) => {
+
+    try {
+
+        const result = await pool.request().query(`
+            SELECT TOP (1000)
+                ${columns}
+            FROM dbo.production_count
+            ORDER BY date_time_start DESC
+        `);
+
+        res.json({
+            success: true,
+            totalCount: result.recordset.length,
+            data: result.recordset
+        });
+
+    } catch (err) {
+
+        console.error("Fetch Error:", err);
+
+        res.status(500).json({
+            success: false,
+            message: err.message
+        });
+    }
+});
+
+// =====================================================
+// API 3: SHIFT ONE RECORD TO ARCHIVE
+// =====================================================
+
+app.post("/api/shift_one_record", async (req, res) => {
+
+    const transaction = new sql.Transaction(pool);
+
+    try {
+
+        await transaction.begin(sql.ISOLATION_LEVEL.READ_COMMITTED);
+
+        const request = new sql.Request(transaction);
+
+        /*
+          IMPORTANT:
+
+          One SQL statement performs both operations:
+
+          1. Select one source record.
+          2. Delete that source record.
+          3. OUTPUT the deleted record into archive table.
+
+          SQL Server guarantees that the statement is atomic.
+
+          If archive insertion fails, the deletion is rolled back.
+        */
+
+        const result = await request.query(`
+            ;WITH NextRecord AS
+            (
+                SELECT TOP (1) *
+                FROM dbo.production_count
+                    WITH (UPDLOCK, READPAST, ROWLOCK)
+            )
+
+            DELETE FROM NextRecord
+
+            OUTPUT
+                deleted.battery_id,
+                deleted.battery_pack_name,
+                deleted.cell_qr_code,
+                deleted.battery_status,
+                deleted.module_name,
+                deleted.module_status,
+                deleted.module_id,
+                deleted.module_barcode,
+                deleted.cell_status,
+                deleted.date_time_start,
+                deleted.shift,
+                deleted.line,
+                deleted.username,
+                deleted.final_qr_code_status,
+                deleted.final_qr_code,
+                deleted.CustomerQRCode,
+                deleted.date_time_end,
+                deleted.total_module,
+                deleted.today_date,
+                deleted.rownum,
+                deleted.moduleNumber,
+                deleted.shift_incharge,
+                deleted.shift_supervisor,
+                deleted.range_from,
+                deleted.range_to,
+                deleted.cell_voltage,
+                deleted.cell_ir,
+                deleted.ocv_machine_location,
+                deleted.ocv_scanned_time
+
+            INTO dbo.production_count_data_archive
+            (
+                ${columns}
+            );
+        `);
+
+        await transaction.commit();
+
+        const shiftedCount = result.rowsAffected.reduce(
+            (sum, value) => sum + value,
+            0
+        );
+
+        if (shiftedCount === 1) {
+
+            io.emit("shift_progress", {
+                shifted: 1
+            });
+
+            return res.json({
+                success: true,
+                shifted: 1,
+                message: "Record successfully archived"
+            });
+        }
+
+        return res.json({
+            success: true,
+            shifted: 0,
+            message: "No records available"
+        });
+
+    } catch (err) {
+
+        try {
+            await transaction.rollback();
+        } catch (rollbackError) {
+            console.error("Rollback Error:", rollbackError);
+        }
+
+        console.error("Archive Transfer Error:", err);
+
+        res.status(500).json({
+            success: false,
+            shifted: 0,
+            message: err.message
+        });
+    }
+});
+
+// =====================================================
+// SOCKET.IO
+// =====================================================
+
+io.on("connection", (socket) => {
+
+    console.log("Client Connected:", socket.id);
+
+    socket.on("disconnect", () => {
+        console.log("Client Disconnected:", socket.id);
+    });
+});
+
+// =====================================================
+// SERVER START
+// =====================================================
+
+async function startServer() {
+
+    try {
+
+        await connectDB();
+
+        httpsServer.listen(5512, "0.0.0.0", () => {
+
+            console.log("====================================");
+            console.log("BAJAJ OCV ARCHIVE SERVER STARTED");
+            console.log("HTTPS PORT: 5512");
+            console.log("Database: taco_treceability_bajaj");
+            console.log("====================================");
+
+            console.log(
+                "URL: https://localhost:5512"
+            );
+        });
+
+    } catch (err) {
+
+        console.error("Server Startup Failed:", err);
+        process.exit(1);
+    }
+}
+
+startServer();
+
+// =====================================================
+// GRACEFUL SHUTDOWN
+// =====================================================
+
+process.on("SIGINT", async () => {
+
+    console.log("Shutting down server...");
+
+    if (pool) {
+        await pool.close();
+    }
+
+    httpsServer.close(() => {
+        process.exit(0);
+    });
+});
