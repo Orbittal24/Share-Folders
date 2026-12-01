@@ -1,9 +1,8 @@
 SELECT
-    sr_no,
     station_id,
-    barcode_string,
-    username,
-    today_date
+    COUNT(*) AS occurrence_count,
+    MAX(today_date) AS latest_date
 FROM taco_treceability.station_status_ok_universal
-WHERE today_date >= '2026-02-20'
-ORDER BY today_date DESC;
+WHERE today_date >= '2026-11-20'
+GROUP BY station_id
+ORDER BY occurrence_count DESC;
