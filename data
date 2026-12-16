@@ -1,8 +1,2 @@
-SELECT
-    station_id,
-    COUNT(*) AS occurrence_count,
-    MAX(today_date) AS latest_date
-FROM taco_treceability.station_status_ok_universal
-WHERE today_date >= '2026-11-20'
-GROUP BY station_id
-ORDER BY occurrence_count DESC;
+Get-ChildItem C:\ -Directory -Force -ErrorAction SilentlyContinue |
+Where-Object {$_.Name -match "Anaconda|Miniconda"}
