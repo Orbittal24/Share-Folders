@@ -8,11 +8,11 @@ echo ==========================================
 echo       STOPPING BUZZER CLIENT SERVICE
 echo ==========================================
 
-REM STEP 1: Stop PM2 application
+REM STEP 1: Stop PM2 application by its registered name
 echo.
-echo Stopping buzzer client...
+echo Stopping buzzer-client...
 
-pm2 stop buzzer_client_live_2_relay.js
+pm2 stop buzzer-client
 
 REM STEP 2: Save PM2 process list
 pm2 save
@@ -20,7 +20,7 @@ pm2 save
 REM STEP 3: Wait for application to stop
 timeout /t 5 /nobreak >nul
 
-REM STEP 4: Turn OFF green status light
+REM STEP 4: Turn OFF green light
 echo.
 echo Turning OFF application green light...
 
