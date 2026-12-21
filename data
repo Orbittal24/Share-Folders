@@ -1,46 +1,58 @@
 
 @echo off
-title Stop Buzzer Client Service
+title Buzzer Client Service
 
 cd /d "C:\Project\buzzer_client_ready"
 
 echo ==========================================
-echo       STOPPING BUZZER CLIENT SERVICE
+echo       STARTING BUZZER CLIENT SERVICE
 echo ==========================================
 
-REM STEP 1: Stop PM2 application by its registered name
+REM STEP 1: Start PM2 application
 echo.
-echo Stopping buzzer-client...
+echo Starting PM2 buzzer client...
 
-pm2 stop buzzer-client
+pm2 start buzzer_client_live_2_relay.js --name buzzer-client
+
+if errorlevel 1 (
+    echo.
+    echo ERROR: PM2 application failed to start.
+    pm2 status
+    pause
+    exit /b 1
+)
 
 REM STEP 2: Save PM2 process list
 pm2 save
 
-REM STEP 3: Wait for application to stop
+REM STEP 3: Wait for application startup
 timeout /t 5 /nobreak >nul
 
-REM STEP 4: Turn OFF green light
+REM STEP 4: Turn ON green status light
 echo.
-echo Turning OFF application green light...
+echo Turning ON application green light...
 
 set "NODE_PATH=C:\Project\buzzer_client_ready\PM2_OFFLINE\node_modules"
 
-node "C:\Project\buzzer_client_ready\stop_green_light.js"
+node "C:\Project\buzzer_client_ready\start_green_light.js"
 
 if errorlevel 1 (
-    echo ERROR: Green light OFF command failed.
+    echo ERROR: Green light ON command failed.
 ) else (
-    echo SUCCESS: Green light OFF command sent.
+    echo SUCCESS: Green light ON command sent.
 )
 
 REM STEP 5: Show PM2 status
 echo.
+echo ==========================================
+echo       PM2 PROCESS STATUS
+echo ==========================================
+
 pm2 status
 
 echo.
 echo ==========================================
-echo       BUZZER CLIENT STOP COMPLETED
+echo       BUZZER CLIENT START COMPLETED
 echo ==========================================
 
 pause
