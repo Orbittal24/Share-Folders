@@ -1,56 +1,54 @@
 
-const HID = require("node-hid");
+@echo off
+title Stop Buzzer Client Service
 
-const USB_RELAY_VID = 0x16C0;
-const USB_RELAY_PID = 0x05DF;
-const USB_RELAY_PRODUCT = "USBRelay2";
+echo ==========================================
+echo       STOPPING BUZZER CLIENT SERVICE
+echo ==========================================
 
-const APP_STATUS_RELAY = 1;
+cd /d "C:\Project\buzzer_client_ready"
 
-console.log("==========================================");
-console.log("TURNING APPLICATION GREEN LIGHT OFF");
-console.log("==========================================");
+REM STEP 1: STOP PM2 BUZZER CLIENT
 
-try {
+echo.
+echo Stopping PM2 buzzer client...
 
-    const devices = HID.devices(
-        USB_RELAY_VID,
-        USB_RELAY_PID
-    );
+node "C:\Project\buzzer_client_ready\PM2_OFFLINE\node_modules\pm2\bin\pm2" stop buzzer-client
 
-    const deviceInfo =
-        devices.find(device => device.product === USB_RELAY_PRODUCT) ||
-        devices.find(device => device.path);
+echo.
+echo PM2 stop command completed.
 
-    if (!deviceInfo || !deviceInfo.path) {
-        throw new Error("USBRelay2 device not found.");
-    }
+REM STEP 2: WAIT FOR APPLICATION TO STOP
 
-    const relay = new HID.HID(deviceInfo.path);
+timeout /t 3 /nobreak >nul
 
-    const report = [
-        0x00,
-        0xFD,
-        APP_STATUS_RELAY,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00
-    ];
+REM STEP 3: TURN OFF GREEN STATUS LIGHT
 
-    relay.sendFeatureReport(report);
+echo.
+echo Turning OFF application green light...
 
-    console.log("Application green light OFF command sent.");
+node "C:\Project\buzzer_client_ready\stop_green_light.js"
 
-    relay.close();
+if errorlevel 1 (
+    echo.
+    echo ERROR: Green light OFF command failed.
+) else (
+    echo.
+    echo SUCCESS: Green light OFF command sent.
+)
 
-    console.log("USB HID handle closed.");
-    console.log("STOP GREEN LIGHT COMPLETED.");
+REM STEP 4: SHOW PM2 STATUS
 
-} catch (error) {
+echo.
+echo ==========================================
+echo       PM2 PROCESS STATUS
+echo ==========================================
 
-    console.log("GREEN LIGHT OFF ERROR:", error.message);
+node "C:\Project\buzzer_client_ready\PM2_OFFLINE\node_modules\pm2\bin\pm2" status
 
-    process.exitCode = 1;
-}
+echo.
+echo ==========================================
+echo       STOP PROCESS COMPLETED
+echo ==========================================
+
+pause
