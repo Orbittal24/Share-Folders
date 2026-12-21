@@ -1,35 +1,47 @@
-const HID = require("node-hid");
 
-const USB_RELAY_VID = 0x16C0;
-const USB_RELAY_PID = 0x05DF;
-const USB_RELAY_PRODUCT = "USBRelay2";
+@echo off
+title Buzzer Client Service
 
-const APP_STATUS_RELAY = 1;
+echo ==========================================
+echo       STARTING BUZZER CLIENT SERVICE
+echo ==========================================
 
-console.log("Turning ON application green light...");
+cd /d "C:\Project\buzzer_client_ready"
 
-try {
-    const devices = HID.devices(USB_RELAY_VID, USB_RELAY_PID);
+REM STEP 1: Start PM2 buzzer client
+echo.
+echo Starting PM2 buzzer client...
 
-    const deviceInfo =
-        devices.find(device => device.product === USB_RELAY_PRODUCT) ||
-        devices.find(device => device.path);
+node "C:\Project\buzzer_client_ready\PM2_OFFLINE\node_modules\pm2\bin\pm2" start "C:\Project\buzzer_client_ready\buzzer_client_live_2_relay.js" --name buzzer-client
 
-    if (!deviceInfo || !deviceInfo.path) {
-        throw new Error("USBRelay2 device not found.");
-    }
+REM STEP 2: Wait for application startup
+timeout /t 5 /nobreak >nul
 
-    const relay = new HID.HID(deviceInfo.path);
+REM STEP 3: Turn ON green status light
+echo.
+echo Turning ON application green light...
 
-    // Relay 1 ON
-    const report = [0x00, 0xFF, APP_STATUS_RELAY, 0, 0, 0, 0, 0];
+set "NODE_PATH=C:\Project\buzzer_client_ready\PM2_OFFLINE\node_modules"
 
-    relay.sendFeatureReport(report);
-    relay.close();
+node "C:\Project\buzzer_client_ready\start_green_light.js"
 
-    console.log("SUCCESS: Application green light ON command sent.");
+if errorlevel 1 (
+    echo ERROR: Green light ON command failed.
+) else (
+    echo SUCCESS: Green light ON command sent.
+)
 
-} catch (error) {
-    console.error("GREEN LIGHT ON ERROR:", error.message);
-    process.exitCode = 1;
-}
+REM STEP 4: Show PM2 process status
+echo.
+echo ==========================================
+echo       PM2 PROCESS STATUS
+echo ==========================================
+
+node "C:\Project\buzzer_client_ready\PM2_OFFLINE\node_modules\pm2\bin\pm2" status
+
+echo.
+echo ==========================================
+echo       START PROCESS COMPLETED
+echo ==========================================
+
+pause
